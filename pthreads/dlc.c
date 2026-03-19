@@ -8,6 +8,12 @@
  * Luis Santana - With Claude.ai
  * Spring 2026
  *
+ * This pthreads implementation of dls.c was generated with assistance from
+ * Claude 3.5 Sonnet (Anthropic) using a structured multi‑turn prompt sequence.
+ * Prompts and interaction transcript are included in the assignment submission.
+ * All algorithmic behavior, output format, and interfaces were preserved exactly.
+ *
+ *
  * Pthreads parallelization of the inner (rows) loop of both the
  * Gaussian Elimination with Partial Pivoting and LU Factorization
  * branches. The outer wavefront loop (k) remains sequential.
