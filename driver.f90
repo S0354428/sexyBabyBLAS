@@ -5,12 +5,13 @@ integer :: NDIM
 real (kind=8) :: wall_start, wall_end
 real (kind=8) :: cpu_start, cpu_end
 real (kind=8) :: trace
+real (kind=8) :: dot, dresult
 
 
 integer :: startval, stopval, stepval, nthreads
 real (kind=8) :: walltime
 real (kind=8) :: cputime 
-external walltime, cputime
+external walltime, cputime, dot
 
 character (len=8) :: carg1, carg2, carg3, carg4
 
@@ -170,8 +171,13 @@ matrixa = 0.0
 matrixb = 0.0
 matrixc = 0.0
 
-call vvm(NDIM, veca, vecb, matrixa)
-call vvm(NDIM, veca, vecb, matrixb)
+call vvm(nthreads, NDIM, veca, vecb, matrixa)
+call vvm(nthreads, NDIM, veca, vecb, matrixb)
+
+#ifdef MVV_TEST
+!vecx (already declared) will hold our mvv resutl
+vecx = 0.0
+#endif
 
 #else
 
@@ -195,6 +201,12 @@ call buildLinearSystem( NDIM, matrixa, vecb, vecx,  DIAG_DOMINANT, SPARSE_MATRIX
 wall_start = walltime()
 cpu_start = cputime()
 
+
+#ifdef DOT_TEST
+dresult = dot(nthreads, NDIM, veca, vecb)
+#elif defined(MVV_TEST)
+call mvv(nthreads, NDIM, matrixa, vecb, vecx)
+#else
 #ifndef LS_TEST
 call mmm(nthreads, NDIM, matrixa, matrixb, matrixc)
 #else
@@ -204,12 +216,24 @@ call dls(nthreads, NDIM, matrixa, vecb, vecx)
 call ils(nthreads, NDIM, matrixa, vecb, vecx)
 #endif
 #endif
+#endif
 
 cpu_end = cputime()
 wall_end = walltime()
 
-trace = 0.0;
+#ifdef DOT_TEST
+mflops  = 2*dble(NDIM) / (cpu_end-cpu_start)  / 1.0e6
+mflops2 = 2*dble(NDIM) / (wall_end-wall_start) / 1.0e6
+print *, NDIM, dresult, cpu_end-cpu_start, wall_end-wall_start, mflops, mflops2
 
+#elif defined(MVV_TEST)
+! mvv is 2*N^2 flops
+mflops  = 2*dble(NDIM)**2 / (cpu_end-cpu_start)  / 1.0e6
+mflops2 = 2*dble(NDIM)**2 / (wall_end-wall_start) / 1.0e6
+print *, NDIM, vecx(1), cpu_end-cpu_start, wall_end-wall_start, mflops, mflops2
+#else
+
+trace = 0.0
 #ifndef LS_TEST
 do i=1, NDIM 
      trace = trace + matrixc(i,i)
@@ -230,6 +254,7 @@ enddo
 ! Gaussian Elimination with Partial Pivoting is approximately 2*N**2+(2/3)*N**3
 ! flops and and LU decomposition is approximately (2/3)*N**3 flops
 
+
 #ifndef LS_TEST
 ! For matrix multiplication
 mflops  = 2*dble(NDIM)**3/ (cpu_end-cpu_start) / 1.0e6
@@ -243,6 +268,7 @@ mflops  = (2.0/3.0)*dble(NDIM)**3/ (cpu_end-cpu_start) / 1.0e6
 mflops2 = (2.0/3.0)*dble(NDIM)**3/ (wall_end-wall_start)/ 1.0e6
  
 print *, NDIM, residual, cpu_end-cpu_start, wall_end-wall_start,  mflops, mflops2
+#endif
 #endif
 
 ! Free the memory that was allocated based on which version of the program was

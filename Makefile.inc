@@ -2,7 +2,7 @@
 
 F90 = gfortran 
 CC  = gcc
-FFLAGS = -cpp -O2 -DLS_TEST -DDIAGDOM -DSPARSE 
+FFLAGS = -cpp -DMVV_TEST
 CFLAGS = -g -fopenmp
 MYLIBS = -L./openmp -lopenmp_bblas -L./pthreads -lpthreads_bblas\
          -L./serial -lserial_bblas -L./lbstime -llbstime 
