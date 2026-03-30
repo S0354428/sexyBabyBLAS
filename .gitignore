@@ -1,0 +1,15 @@
+# Ignore build artifacts
+*.o
+*.a
+*.so
+*.mod
+*.exe
+*.sh
+*.dat
+
+# Ignore results
+results/
+
+# Ignore PBS scripts (optional)
+*.pbs
+
