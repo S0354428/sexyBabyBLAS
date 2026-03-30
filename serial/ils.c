@@ -8,158 +8,162 @@
  * Unless otherwise noted, all code and methods belong to the author.
  * Equations for the Jacoby iterative solver we adapted from Golub
  * and van Loan, "Matrix Computations", Johns Hopkins University press,
- * 1996. 
+ * 1996.
  *
  **********************************************************************/
 
 #ifdef __cplusplus
 extern "C" {
 #endif
-    void ils_( int *threads, int *len,  double *a, double *b, double *x );
+	void ils_( int *threads, int *len,  double *a, double *b, double *x );
 #ifdef __cplusplus
 }
 #endif
 
-#include <math.h>  
-#include <stdio.h>  
+#include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 
 /*  S E R I A L   C O D E  */
 
-// Need the following prototype in case of a zero along the diagonal
 void  dls_( int *threads, int *len, double *a, double *b, double *x );
-
-// Prototype for code to check for zeros along the diagonal
-int zerosAlongDiagonal ( int N, double *a );
-
-// Prototype for code to check for convergence
-int converged( int N, double *a, double *b);
+int zerosAlongDiagonal( int N, double *a );
+int converged( int N, double *a, double *b );
 
 void ils_( int *threads, int *len,  double *a, double *b, double *x ){
 
-    /* in serial code, *threads not used. It is retained here so the code can be called
-     * identically to the threaded methods.
-     */
+	int i, j, N, iteration;
+	double s0, s1, s2, s3;
+	int ITERATION_MAX = 2000;
+	double *x0;
 
+	N = *len;
 
-    int i, j, k, N, iteration;
-    double sum1, sum2;
-    double ZERO = 0.0;
-    int ITERATION_MAX = 2000;
-    double *x0;
+	if ( !zerosAlongDiagonal( N, a ) ) {
 
-    N = *len;
+		x0 = (double*)malloc( N * sizeof(double) );
 
-    // The iterative Jacobi method will fail if there are zeros along the diagonal of the
-    // matrix.  We could reorder the matrix, but in this case if zeros are found we will switch
-    // to our discrete linear solver which will do a form of Gaussian Elimination with partial
-    // pivoting to solve the system. 
+		// initialize x to zero, x0 to b so first convergence check fails
+		for (i=0; i<N; i++) *(x+i)  = 0.0;
+		for (i=0; i<N; i++) *(x0+i) = *(b+i);
 
-    // NOTE: we are not modifying matrix A or vector B in any manner in this iterative procedure
-    // so that if we fail to achieve convergence we can drop back to the direct solver with the original
-    // A matrix and B vector.
+		ITERATION_MAX = fmax(ITERATION_MAX, N/3);
 
-    if ( ! zerosAlongDiagonal( N, a ) ) {
+		iteration = 0;
+		while ( !converged(N, x, x0) && iteration < ITERATION_MAX ) {
 
-        // Do Jacobi Iterative Method to solve Ax=b. 
+			// copy x -> x0
+			for (i=0; i<N; i++) *(x0+i) = *(x+i);
 
-        // Create a temporary vector to hold initial values and intermediate steps 
+			// Jacobi update: x[i] = (b[i] - sum_{j!=i} A[i][j]*x0[j]) / A[i][i]
+			for (i=0; i<N; i++) {
+				double *row_i   = a + i*N;     // pointer to row i of A
+				double diag_inv = 1.0 / *(row_i + i);   // strength reduction: one divide per row
+				double bi       = *(b+i);
 
-        x0 = malloc( N * sizeof(double) );
+				// sum over j < i  (lower part)
+				s0 = 0.0; s1 = 0.0; s2 = 0.0; s3 = 0.0;
+				const int lo_lim = i - (i % 4);
+				int j;
+				for (j=0; j<lo_lim; j+=4) {
+					s0 += *(row_i+j)   * *(x0+j);
+					s1 += *(row_i+j+1) * *(x0+j+1);
+					s2 += *(row_i+j+2) * *(x0+j+2);
+					s3 += *(row_i+j+3) * *(x0+j+3);
+				}
+				double sum1 = s0 + s1 + s2 + s3;
+				for (; j<i; j++)
+					sum1 += *(row_i+j) * *(x0+j);
 
-        // Fill the x0 vector with initial values of zero
+				// sum over j > i  (upper part)
+				s0 = 0.0; s1 = 0.0; s2 = 0.0; s3 = 0.0;
+				const int up_start = i+1;
+				const int up_len   = N - up_start;
+				const int up_lim   = up_start + (up_len - (up_len % 4));
+				for (j=up_start; j<up_lim; j+=4) {
+					s0 += *(row_i+j)   * *(x0+j);
+					s1 += *(row_i+j+1) * *(x0+j+1);
+					s2 += *(row_i+j+2) * *(x0+j+2);
+					s3 += *(row_i+j+3) * *(x0+j+3);
+				}
+				double sum2 = s0 + s1 + s2 + s3;
+				for (; j<N; j++)
+					sum2 += *(row_i+j) * *(x0+j);
 
-        for (i=0;i<N;i++) *(x+i) = 0.0;
+				*(x+i) = ( bi - sum1 - sum2 ) * diag_inv;
+			}
 
-        // Fill the x vector with b vector just so the initial convergence test will fail
+			iteration++;
+		}
 
-        for (i=0;i<N;i++) *(x0+i) = *(b+i);
+		free(x0);
 
-        // If more than N/3 iterations are done, the direct solver is more efficient
-        ITERATION_MAX = fmax(ITERATION_MAX, N/3);
+		if ( iteration == ITERATION_MAX ) {
+			printf(" *** ITERATIVE SOLVER FAILED TO REACH CONVERGENCE AFTER  ***\n");
+			printf(" *** %d ITERATIONS, SWITCHING TO DIRECT SOLVER ***\n", iteration);
+			dls_( threads, len, a, b, x );
+		}
 
-        iteration = 0;
-        while ( !converged(N,x,x0) && iteration < ITERATION_MAX ) {
+	} else {
 
-            // copy last result to initial values
-
-            for (i=0;i<N;i++) *(x0+i) = *(x+i);
-
-            // start the reduction process  (ref: Golub and van Loan, Chapter 10)
-
-            for (i=0;i<N;i++) { 
-                sum1 = 0.0;
-                for (j=0;j<i-1;j++) sum1+= *(a+i*N+j)* *(x0+j); 
-                sum2 = 0.0; 
-                for (j=i+1;j<N;j++) sum2+= *(a+i*N+j)* *(x0+j); 
-                *(x+i) = ( *(b+i) - sum1 - sum2 ) / *(a+i*N+i);
-            }
-
-            iteration++;
-
-        }
-
-        // the initial value array is no longer needed
-        free(x0);
-
-        if ( iteration == ITERATION_MAX) {
-            printf(" *** ITERATIVE SOLVER FAILED TO REACH CONVERGENCE AFTER  ***\n");
-            printf(" *** %d ITERATIONS, SWITCHING TO DIRECT SOLVER ***\n", iteration);
-            dls_( threads, len, a, b, x );
-        }
-
-    }
-
-    else {
-
-        printf(" *** FOUND A ZERO ELEMENT ALONG MATRIX DIAGONAL ***\n");
-        printf(" ***  SWITCHING TO DIRECT SOLVER FOR PIVOTING   ***\n");
-        dls_( threads, len, a, b, x );
-
-    }
-
-
+		printf(" *** FOUND A ZERO ELEMENT ALONG MATRIX DIAGONAL ***\n");
+		printf(" ***  SWITCHING TO DIRECT SOLVER FOR PIVOTING   ***\n");
+		dls_( threads, len, a, b, x );
+	}
 }
 
 
-// Code to check for zeros along the diagonal
-int zerosAlongDiagonal ( int N, double *a ) {
-
-    double ZERO;
-    int i;
-    int foundZero;
-
-    foundZero = 0;
-    for (i=0;i<N;i++) { 
-        if (!foundZero)  
-            foundZero = fabs(*(a+i*N+i)) == ZERO;
-    }
-    return foundZero;
+int zerosAlongDiagonal( int N, double *a ) {
+	int i, foundZero;
+	foundZero = 0;
+	for (i=0; i<N; i++) {
+		if (!foundZero)
+			foundZero = fabs(*(a + i*N + i)) == 0.0;
+	}
+	return foundZero;
 }
 
-// Code to check for convergence (A. Pounds, 2018)
-int converged( int N, double *a, double *b) {
 
-    // Compute the distance between the vectors and see if the 2-Norm is
-    // within tolerance
+int converged( int N, double *a, double *b ) {
 
-    double const TOL = 5.0e-15;
-    double sum, maxb;
-    int i;
+	double const TOL = 5.0e-15;
+	double sum, maxb;
+	double d0, d1, d2, d3;
+	double s0, s1, s2, s3;
+	int i;
+	const int ulim = N - (N % 4);
 
-    // find max in array b for tolerance scaling while computing sum
+	// find max of b and compute 2-norm of (a-b) in one fused pass, unrolled 4x
+	maxb = fabs(*(b+0));
+	s0 = 0.0; s1 = 0.0; s2 = 0.0; s3 = 0.0;
 
-    maxb=*(b+0); 
-    sum = 0.0; 
-    for (i=0; i<N; i++) {
-        maxb = fmax(maxb,fabs(*(b+i)));
-        sum += (*(a+i)-*(b+i))*(*(a+i)-*(b+i));
-    }
-    sum = sqrt(sum);
+	for (i=0; i<ulim; i+=4) {
+		double mb0 = fabs(*(b+i));
+		double mb1 = fabs(*(b+i+1));
+		double mb2 = fabs(*(b+i+2));
+		double mb3 = fabs(*(b+i+3));
+		if (mb0 > maxb) maxb = mb0;
+		if (mb1 > maxb) maxb = mb1;
+		if (mb2 > maxb) maxb = mb2;
+		if (mb3 > maxb) maxb = mb3;
 
-    // by dividing by the largest value in the b matrix we effectively
-    // scale the 2-Norm so it can achieve machine precision
-    return (sum/maxb < TOL);    
+		d0 = *(a+i)   - *(b+i);
+		d1 = *(a+i+1) - *(b+i+1);
+		d2 = *(a+i+2) - *(b+i+2);
+		d3 = *(a+i+3) - *(b+i+3);
+		s0 += d0*d0;
+		s1 += d1*d1;
+		s2 += d2*d2;
+		s3 += d3*d3;
+	}
+	sum = s0 + s1 + s2 + s3;
+	for (; i<N; i++) {
+		double mb = fabs(*(b+i));
+		if (mb > maxb) maxb = mb;
+		double d = *(a+i) - *(b+i);
+		sum += d*d;
+	}
 
+	sum = sqrt(sum);
+	return (sum/maxb < TOL);
 }
-
