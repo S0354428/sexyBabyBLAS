@@ -1,4 +1,3 @@
-
 /**************************************************************
  *
  * A matrix-matrix multiplication function designed
@@ -14,7 +13,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-    void mmm_( int *threads, int *len,  double *a, double *b, double*c );
+	void mmm_( int *threads, int *len,  double *a, double *b, double*c );
 #ifdef __cplusplus
 }
 #endif
@@ -30,130 +29,219 @@ void *mmm_thread_worker();
 /* Struct for passing data to thread functions */
 
 struct args {
-    int N; 
-    int startRow;
-    int stopRow;
-    double *Aptr;
-    double *Bptr;
-    double *Cptr;
+	int N;
+	int startRow;
+	int stopRow;
+	double *Aptr;
+	double *Bptr;
+	double *Cptr;
 };
 
 void mmm_( int *threads, int *len, double *A, double *B, double *C ){
 
-    // This function has to break up the data, spawn the processes, gather the results, and 
-    // clean up after itself.
+	// This function has to break up the data, spawn the processes, gather the results, and
+	// clean up after itself.
 
+	int numThreads = *threads;
+	int matrixDimension = *len;
+	int *numberOfRows;
+	int startRow, stopRow;
+	pthread_t *thread_id;
+	struct args *thread_args;
 
-    int numThreads = *threads;
-    int matrixDimension = *len;
-    int *numberOfRows;
-    int startRow, stopRow;
-    pthread_t *thread_id;
-    struct args *thread_args;
+	// if there are fewer dimensions than threads, do a simple single-threaded matrix multiplication.
+	if ( matrixDimension < numThreads ) {
 
+		int i, j, k;
+		int veclen = matrixDimension;
+		int mod;
 
-    // if there are fewer dimensions than threads, do a simple single-threaded matrix multiplication.
-    if ( matrixDimension < numThreads ) {
-        for (int i=0;i<matrixDimension;i++) {
-            for (int j=0;j<matrixDimension;j++) {
-                *(C+(i*matrixDimension+j))=0.0;
-                for (int  k=0;k<matrixDimension;k++) {
-                    *(C+(i*matrixDimension+j)) += *(A+(i*matrixDimension+k)) * *(B+(k*matrixDimension+j));
-                }
-            }  
-        } 
-    }
+#ifdef STRIP8
+		const int stride = 8;
 
-    else { 
+		mod = veclen % stride;
 
-        /* 
-         *  The parallel work begins.  The process is to first determine how to break
-         *  up the matrix work equitably across the threads.  Once this is done the struct is filled with
-         *  the information and a thread is started using the information.  Other than the size of the
-         *  matrices and the rows to be processed, only the pointers to the memory locations of the matrices
-         *  are passed.
-         */ 
+		for (i=0; i<veclen; i++) {
+			for (j=0; j<veclen; j++) {
+				*(C+(i*veclen+j)) = 0.0;
+				for (k=0;k<mod;k++){
+					*(C+(i*veclen+j)) += *(A+(i*veclen+k)) * *(B+(k*veclen+j));
+				}
+				for (k=mod;k<veclen;k+=stride) {
+					*(C+(i*veclen+j)) += *(A+(i*veclen+k  )) * *(B+( k   *veclen+j))
+						+ *(A+(i*veclen+k+1)) * *(B+((k+1)*veclen+j))
+						+ *(A+(i*veclen+k+2)) * *(B+((k+2)*veclen+j))
+						+ *(A+(i*veclen+k+3)) * *(B+((k+3)*veclen+j))
+						+ *(A+(i*veclen+k+4)) * *(B+((k+4)*veclen+j))
+						+ *(A+(i*veclen+k+5)) * *(B+((k+5)*veclen+j))
+						+ *(A+(i*veclen+k+6)) * *(B+((k+6)*veclen+j))
+						+ *(A+(i*veclen+k+7)) * *(B+((k+7)*veclen+j));
+				}
+			}
+		}
+#elif STRIP4
+		const int stride = 4;
 
-        // Malloc an array to keep up with thread id's for each thread
-        thread_id = (pthread_t *) malloc (numThreads * sizeof(pthread_t));
+		mod = veclen % stride;
 
-        // Malloc an array to keep up with how many rows to work on in each thread
-        numberOfRows = ( int * ) malloc( numThreads * sizeof(int) );
+		for (i=0; i<veclen; i++) {
+			for (j=0; j<veclen; j++) {
+				*(C+(i*veclen+j)) = 0.0;
+				for (k=0;k<mod;k++){
+					*(C+(i*veclen+j)) += *(A+(i*veclen+k)) * *(B+(k*veclen+j));
+				}
+				for (k=mod;k<veclen;k+=stride) {
+					*(C+(i*veclen+j)) += *(A+(i*veclen+k  )) * *(B+( k   *veclen+j))
+						+ *(A+(i*veclen+k+1)) * *(B+((k+1)*veclen+j))
+						+ *(A+(i*veclen+k+2)) * *(B+((k+2)*veclen+j))
+						+ *(A+(i*veclen+k+3)) * *(B+((k+3)*veclen+j));
+				}
+			}
+		}
+#else
+		for (int i=0;i<matrixDimension;i++) {
+			for (int j=0;j<matrixDimension;j++) {
+				*(C+(i*matrixDimension+j))=0.0;
+				for (int  k=0;k<matrixDimension;k++) {
+					*(C+(i*matrixDimension+j)) += *(A+(i*matrixDimension+k)) * *(B+(k*matrixDimension+j));
+				}
+			}
+		}
+#endif
+	}
 
-        // Here we detemine the number of rows over which each thread will work
-        for (int i=0; i<numThreads; i++ ){
-            *(numberOfRows+i) = matrixDimension / numThreads;
-        }
-        for (int i=0; i< matrixDimension % numThreads; i++ ){
-            *(numberOfRows+i) = *(numberOfRows+i) + 1;
-        }
+	else {
 
-        // Now that we know how many rows each thread will be responsible for computing,
-        // malloc memory for the struct data, pack the struct with the thread-specific info
-        // on where it is to start and stop processing, and create the thread using this data. 
-        stopRow=0;
-        for(int i=0; i < numThreads ; i++) {
-            {   
-                startRow=stopRow;
-                stopRow=startRow+*(numberOfRows+i);
-                thread_args = ( struct args * )  malloc(sizeof( struct args));
-                thread_args->N   = matrixDimension;
-                thread_args->startRow = startRow;
-                thread_args->stopRow = stopRow; 
-                thread_args->Aptr = A;
-                thread_args->Bptr = B;
-                thread_args->Cptr = C;
+		/*
+		 *  The parallel work begins.  The process is to first determine how to break
+		 *  up the matrix work equitably across the threads.  Once this is done the struct is filled with
+		 *  the information and a thread is started using the information.  Other than the size of the
+		 *  matrices and the rows to be processed, only the pointers to the memory locations of the matrices
+		 *  are passed.
+		 */
 
-                pthread_create( thread_id+i, NULL, &mmm_thread_worker, thread_args );
-            }
-        }
-        for(int i=0; i < numThreads ; i++) {
-            pthread_join( *(thread_id+i), NULL); 
-        }
+		// Malloc an array to keep up with thread id's for each thread
+		thread_id = (pthread_t *) malloc (numThreads * sizeof(pthread_t));
 
-        free(numberOfRows);
-        free(thread_id);
-    }
+		// Malloc an array to keep up with how many rows to work on in each thread
+		numberOfRows = ( int * ) malloc( numThreads * sizeof(int) );
 
-    // END OF MMM -- the memory pointed to by *C should now contain the product A.B
+		// Here we detemine the number of rows over which each thread will work
+		for (int i=0; i<numThreads; i++ ){
+			*(numberOfRows+i) = matrixDimension / numThreads;
+		}
+		for (int i=0; i< matrixDimension % numThreads; i++ ){
+			*(numberOfRows+i) = *(numberOfRows+i) + 1;
+		}
+
+		// Now that we know how many rows each thread will be responsible for computing,
+		// malloc memory for the struct data, pack the struct with the thread-specific info
+		// on where it is to start and stop processing, and create the thread using this data.
+		stopRow=0;
+		for(int i=0; i < numThreads ; i++) {
+			{
+				startRow=stopRow;
+				stopRow=startRow+*(numberOfRows+i);
+				thread_args = ( struct args * )  malloc(sizeof( struct args));
+				thread_args->N   = matrixDimension;
+				thread_args->startRow = startRow;
+				thread_args->stopRow = stopRow;
+				thread_args->Aptr = A;
+				thread_args->Bptr = B;
+				thread_args->Cptr = C;
+
+				pthread_create( thread_id+i, NULL, &mmm_thread_worker, thread_args );
+			}
+		}
+		for(int i=0; i < numThreads ; i++) {
+			pthread_join( *(thread_id+i), NULL);
+		}
+
+		free(numberOfRows);
+		free(thread_id);
+	}
+
+	// END OF MMM -- the memory pointed to by *C should now contain the product A.B
 }
 
 
 void *mmm_thread_worker( struct args *thread_args  ) {
 
-    // This is where the actual work of multiplying each matrix takes place --
-    // with each mmm_thread_worker only responsible for a piece of the matrix A.
-    
-    // It is worth noting here that while the thread workers are reading simultaneously
-    // from *A and *B, they never write to same memory locations in *C.
+	// This is where the actual work of multiplying each matrix takes place --
+	// with each mmm_thread_worker only responsible for a piece of the matrix A.
 
-    int i, j, k;
-    double val;
-    int rowStart, rowStop, N; 
-    double *A, *B, *C;
+	// It is worth noting here that while the thread workers are reading simultaneously
+	// from *A and *B, they never write to same memory locations in *C.
 
-    // Unpack the thread_args struct into normal variables
-    N        =  thread_args->N;
-    rowStart =  thread_args->startRow;
-    rowStop  =  thread_args->stopRow; 
-    A        =  thread_args->Aptr;
-    B        =  thread_args->Bptr;
-    C        =  thread_args->Cptr;
+	int i, j, k;
+	int rowStart, rowStop, N;
+	double *A, *B, *C;
 
-    // Process the rows for which this thread is responsible
-    for (i=rowStart;i<rowStop;i++) {
-        for (j=0;j<N;j++) {
-            *(C+(i*N+j))=0.0;
-            for (k=0;k<N;k++) {
-                *(C+(i*N+j)) += *(A+(i*N+k)) * *(B+(k*N+j));
-            }
-        }  
-    } 
+	// Unpack the thread_args struct into normal variables
+	N        =  thread_args->N;
+	rowStart =  thread_args->startRow;
+	rowStop  =  thread_args->stopRow;
+	A        =  thread_args->Aptr;
+	B        =  thread_args->Bptr;
+	C        =  thread_args->Cptr;
 
-    free(thread_args);
-    pthread_exit(NULL);
+#ifdef STRIP8
+	const int stride = 8;
+	int mod = N % stride;
+
+	// Process the rows for which this thread is responsible
+	for (i=rowStart;i<rowStop;i++) {
+		for (j=0;j<N;j++) {
+			*(C+(i*N+j))=0.0;
+			for (k=0;k<mod;k++) {
+				*(C+(i*N+j)) += *(A+(i*N+k)) * *(B+(k*N+j));
+			}
+			for (k=mod;k<N;k+=stride) {
+				*(C+(i*N+j)) += *(A+(i*N+k  )) * *(B+( k   *N+j))
+					+ *(A+(i*N+k+1)) * *(B+((k+1)*N+j))
+					+ *(A+(i*N+k+2)) * *(B+((k+2)*N+j))
+					+ *(A+(i*N+k+3)) * *(B+((k+3)*N+j))
+					+ *(A+(i*N+k+4)) * *(B+((k+4)*N+j))
+					+ *(A+(i*N+k+5)) * *(B+((k+5)*N+j))
+					+ *(A+(i*N+k+6)) * *(B+((k+6)*N+j))
+					+ *(A+(i*N+k+7)) * *(B+((k+7)*N+j));
+			}
+		}
+	}
+
+#elif STRIP4
+	const int stride = 4;
+	int mod = N % stride;
+
+	// Process the rows for which this thread is responsible
+	for (i=rowStart;i<rowStop;i++) {
+		for (j=0;j<N;j++) {
+			*(C+(i*N+j))=0.0;
+			for (k=0;k<mod;k++) {
+				*(C+(i*N+j)) += *(A+(i*N+k)) * *(B+(k*N+j));
+			}
+			for (k=mod;k<N;k+=stride) {
+				*(C+(i*N+j)) += *(A+(i*N+k  )) * *(B+( k   *N+j))
+					+ *(A+(i*N+k+1)) * *(B+((k+1)*N+j))
+					+ *(A+(i*N+k+2)) * *(B+((k+2)*N+j))
+					+ *(A+(i*N+k+3)) * *(B+((k+3)*N+j));
+			}
+		}
+	}
+
+#else
+	// Process the rows for which this thread is responsible (normal triple loop)
+	for (i=rowStart;i<rowStop;i++) {
+		for (j=0;j<N;j++) {
+			*(C+(i*N+j))=0.0;
+			for (k=0;k<N;k++) {
+				*(C+(i*N+j)) += *(A+(i*N+k)) * *(B+(k*N+j));
+			}
+		}
+	}
+#endif
+
+	free(thread_args);
+	pthread_exit(NULL);
 }
-
-
-
 

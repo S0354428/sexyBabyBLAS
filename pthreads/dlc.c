@@ -107,12 +107,31 @@ void dls_( int *threads, int *len, double *a, double *b, double *x ) {
 
                 if ( numRows < numThreads ) {
 
-                    /* Fewer available rows than threads: run serially */
+                    /* Fewer available rows than threads: run serially
+                     * Optimized to match serial dls.c inner kernel
+                     */
+                    double *row_k    = a + k*N;
+                    double pivot_inv = 1.0 / *(a + k*N + k);
+
                     for (int rows=k+1; rows<N; rows++) {
-                        *(a+rows*N+k) = *(a+rows*N+k) / *(a+k*N+k);
-                        for (int rows2=k+1; rows2<N; rows2++) {
-                            *(a+rows*N+rows2) = *(a+rows*N+rows2) -
-                                *(a+rows*N+k) * *(a+k*N+rows2);
+                        double *row_r = a + rows*N;
+                        double factor = *(row_r + k) * pivot_inv;
+                        *(row_r + k)  = factor;
+
+                        double *rr = row_r + k + 1;
+                        double *rk = row_k + k + 1;
+                        const int inner_len = N - (k+1);
+                        const int ulim = inner_len - (inner_len % 4);
+
+                        int jj;
+                        for (jj=0; jj<ulim; jj+=4) {
+                            *(rr+jj)   -= factor * *(rk+jj);
+                            *(rr+jj+1) -= factor * *(rk+jj+1);
+                            *(rr+jj+2) -= factor * *(rk+jj+2);
+                            *(rr+jj+3) -= factor * *(rk+jj+3);
+                        }
+                        for (; jj<inner_len; jj++) {
+                            *(rr+jj) -= factor * *(rk+jj);
                         }
                     }
 
@@ -211,12 +230,31 @@ void dls_( int *threads, int *len, double *a, double *b, double *x ) {
 
             if ( numRows < numThreads ) {
 
-                /* Fewer available rows than threads: run serially */
+                /* Fewer available rows than threads: run serially
+                 * Optimized to match serial dls.c LU inner kernel
+                 */
+                double *row_k    = a + k*N;
+                double pivot_inv = 1.0 / *(a + k*N + k);
+
                 for (int rows=k+1; rows<N; rows++) {
-                    *(a+rows*N+k) = *(a+rows*N+k) / *(a+k*N+k);
-                    for (int rows2=k+1; rows2<N; rows2++) {
-                        *(a+rows*N+rows2) = *(a+rows*N+rows2) -
-                            *(a+rows*N+k) * *(a+k*N+rows2);
+                    double *row_r = a + rows*N;
+                    double factor = *(row_r + k) * pivot_inv;
+                    *(row_r + k)  = factor;
+
+                    double *rr = row_r + k + 1;
+                    double *rk = row_k + k + 1;
+                    const int inner_len = N - (k+1);
+                    const int ulim = inner_len - (inner_len % 4);
+
+                    int jj;
+                    for (jj=0; jj<ulim; jj+=4) {
+                        *(rr+jj)   -= factor * *(rk+jj);
+                        *(rr+jj+1) -= factor * *(rk+jj+1);
+                        *(rr+jj+2) -= factor * *(rk+jj+2);
+                        *(rr+jj+3) -= factor * *(rk+jj+3);
+                    }
+                    for (; jj<inner_len; jj++) {
+                        *(rr+jj) -= factor * *(rk+jj);
                     }
                 }
 
@@ -296,11 +334,31 @@ void *dls_thread_worker( void *arg ) {
     stopRow  = thread_args->stopRow;
     a        = thread_args->Aptr;
 
+    /* Optimized inner kernel to match serial dls.c,
+     * restricted to this thread's row slice.
+     */
+    double *row_k    = a + k*N;
+    double pivot_inv = 1.0 / *(a + k*N + k);
+
     for (rows=startRow; rows<stopRow; rows++) {
-        *(a+rows*N+k) = *(a+rows*N+k) / *(a+k*N+k);
-        for (rows2=k+1; rows2<N; rows2++) {
-            *(a+rows*N+rows2) = *(a+rows*N+rows2) -
-                *(a+rows*N+k) * *(a+k*N+rows2);
+        double *row_r = a + rows*N;
+        double factor = *(row_r + k) * pivot_inv;
+        *(row_r + k)  = factor;
+
+        double *rr = row_r + k + 1;
+        double *rk = row_k + k + 1;
+        const int inner_len = N - (k+1);
+        const int ulim = inner_len - (inner_len % 4);
+
+        int jj;
+        for (jj=0; jj<ulim; jj+=4) {
+            *(rr+jj)   -= factor * *(rk+jj);
+            *(rr+jj+1) -= factor * *(rk+jj+1);
+            *(rr+jj+2) -= factor * *(rk+jj+2);
+            *(rr+jj+3) -= factor * *(rk+jj+3);
+        }
+        for (; jj<inner_len; jj++) {
+            *(rr+jj) -= factor * *(rk+jj);
         }
     }
 
@@ -328,3 +386,4 @@ int strictlyDiagonallyDominant( int N, double *a ) {
 
     return testPassed;
 }
+

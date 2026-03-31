@@ -136,11 +136,46 @@ void *dot_thread_worker(struct args *thread_args ){
 	vb        = thread_args -> VBptr;
 	psum      = thread_args -> psum;
 
-	//Process for which the trhead is responsibel for
-	for(i = startElem; i < stopElem; i++){
-		psum += *(va+i) * *(vb+i);
+        // local restrict pointers to help the compiler
+        double * __restrict__ a = va;
+        double * __restrict__ b = vb;
 
-	}	
+        // number of elements this thread is responsible for
+        int len = stopElem - startElem;
+        int unroll_len = len - (len % 4);
+
+        // starting pointers for this thread's chunk
+        double *pa = a + startElem;
+        double *pb = b + startElem;
+
+        // accumulators for unrolling
+        double acc0 = 0.0;
+        double acc1 = 0.0;
+        double acc2 = 0.0;
+        double acc3 = 0.0;
+
+        // end pointer for unrolled loop
+        double *pa_end = pa + unroll_len;
+
+        // unrolled loop using pointer arithmetic only
+        while (pa < pa_end) {
+                acc0 += *(pa)     * *(pb);
+                acc1 += *(pa + 1) * *(pb + 1);
+                acc2 += *(pa + 2) * *(pb + 2);
+                acc3 += *(pa + 3) * *(pb + 3);
+
+                pa += 4;
+                pb += 4;
+        }
+
+        // tail loop for remaining elements in this thread's chunk
+        while (pa < a + stopElem) {
+                acc0 += *(pa) * *(pb);
+                pa++;
+                pb++;
+        }
+
+        psum += acc0 + acc1 + acc2 + acc3;	
 
 	free(thread_args);
 
