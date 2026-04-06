@@ -56,59 +56,19 @@ void mmm_( int *threads, int *len, double *A, double *B, double *C ){
 		int veclen = matrixDimension;
 		int mod;
 
-#ifdef STRIP8
-		const int stride = 8;
+	       	for (i = 0; i < matrixDimension; i++) {
+		       	for (j = 0; j < matrixDimension; j++) {
+				*(C + (i*matrixDimension + j)) = 0.0;
+                for (k = 0; k < matrixDimension; k++) {
+                    *(C + (i*matrixDimension + j)) +=
+                        *(A + (i*matrixDimension + k)) * *(B + (k*matrixDimension + j));
+                }
+            }
+        }
 
-		mod = veclen % stride;
+        return;
+    }
 
-		for (i=0; i<veclen; i++) {
-			for (j=0; j<veclen; j++) {
-				*(C+(i*veclen+j)) = 0.0;
-				for (k=0;k<mod;k++){
-					*(C+(i*veclen+j)) += *(A+(i*veclen+k)) * *(B+(k*veclen+j));
-				}
-				for (k=mod;k<veclen;k+=stride) {
-					*(C+(i*veclen+j)) += *(A+(i*veclen+k  )) * *(B+( k   *veclen+j))
-						+ *(A+(i*veclen+k+1)) * *(B+((k+1)*veclen+j))
-						+ *(A+(i*veclen+k+2)) * *(B+((k+2)*veclen+j))
-						+ *(A+(i*veclen+k+3)) * *(B+((k+3)*veclen+j))
-						+ *(A+(i*veclen+k+4)) * *(B+((k+4)*veclen+j))
-						+ *(A+(i*veclen+k+5)) * *(B+((k+5)*veclen+j))
-						+ *(A+(i*veclen+k+6)) * *(B+((k+6)*veclen+j))
-						+ *(A+(i*veclen+k+7)) * *(B+((k+7)*veclen+j));
-				}
-			}
-		}
-#elif STRIP4
-		const int stride = 4;
-
-		mod = veclen % stride;
-
-		for (i=0; i<veclen; i++) {
-			for (j=0; j<veclen; j++) {
-				*(C+(i*veclen+j)) = 0.0;
-				for (k=0;k<mod;k++){
-					*(C+(i*veclen+j)) += *(A+(i*veclen+k)) * *(B+(k*veclen+j));
-				}
-				for (k=mod;k<veclen;k+=stride) {
-					*(C+(i*veclen+j)) += *(A+(i*veclen+k  )) * *(B+( k   *veclen+j))
-						+ *(A+(i*veclen+k+1)) * *(B+((k+1)*veclen+j))
-						+ *(A+(i*veclen+k+2)) * *(B+((k+2)*veclen+j))
-						+ *(A+(i*veclen+k+3)) * *(B+((k+3)*veclen+j));
-				}
-			}
-		}
-#else
-		for (int i=0;i<matrixDimension;i++) {
-			for (int j=0;j<matrixDimension;j++) {
-				*(C+(i*matrixDimension+j))=0.0;
-				for (int  k=0;k<matrixDimension;k++) {
-					*(C+(i*matrixDimension+j)) += *(A+(i*matrixDimension+k)) * *(B+(k*matrixDimension+j));
-				}
-			}
-		}
-#endif
-	}
 
 	else {
 
@@ -173,7 +133,7 @@ void *mmm_thread_worker( struct args *thread_args  ) {
 	// It is worth noting here that while the thread workers are reading simultaneously
 	// from *A and *B, they never write to same memory locations in *C.
 
-	int i, j, k;
+	int i, j, k, mod;
 	int rowStart, rowStop, N;
 	double *A, *B, *C;
 
@@ -185,49 +145,64 @@ void *mmm_thread_worker( struct args *thread_args  ) {
 	B        =  thread_args->Bptr;
 	C        =  thread_args->Cptr;
 
-#ifdef STRIP8
-	const int stride = 8;
-	int mod = N % stride;
+#if defined(STRIP8)
+    const int stride = 8;
+    mod = N % stride;
 
-	// Process the rows for which this thread is responsible
-	for (i=rowStart;i<rowStop;i++) {
-		for (j=0;j<N;j++) {
-			*(C+(i*N+j))=0.0;
-			for (k=0;k<mod;k++) {
-				*(C+(i*N+j)) += *(A+(i*N+k)) * *(B+(k*N+j));
-			}
-			for (k=mod;k<N;k+=stride) {
-				*(C+(i*N+j)) += *(A+(i*N+k  )) * *(B+( k   *N+j))
-					+ *(A+(i*N+k+1)) * *(B+((k+1)*N+j))
-					+ *(A+(i*N+k+2)) * *(B+((k+2)*N+j))
-					+ *(A+(i*N+k+3)) * *(B+((k+3)*N+j))
-					+ *(A+(i*N+k+4)) * *(B+((k+4)*N+j))
-					+ *(A+(i*N+k+5)) * *(B+((k+5)*N+j))
-					+ *(A+(i*N+k+6)) * *(B+((k+6)*N+j))
-					+ *(A+(i*N+k+7)) * *(B+((k+7)*N+j));
-			}
-		}
-	}
+    // Initialize C rows owned by this thread
+    for (i = rowStart; i < rowStop; i++) {
+        for (j = 0; j < N; j++) {
+            *(C + (i*N + j)) = 0.0;
+        }
+    }
 
-#elif STRIP4
-	const int stride = 4;
-	int mod = N % stride;
+    // Process the rows for which this thread is responsible
+    for (i = rowStart; i < rowStop; i++) {
 
-	// Process the rows for which this thread is responsible
-	for (i=rowStart;i<rowStop;i++) {
-		for (j=0;j<N;j++) {
-			*(C+(i*N+j))=0.0;
-			for (k=0;k<mod;k++) {
-				*(C+(i*N+j)) += *(A+(i*N+k)) * *(B+(k*N+j));
-			}
-			for (k=mod;k<N;k+=stride) {
-				*(C+(i*N+j)) += *(A+(i*N+k  )) * *(B+( k   *N+j))
-					+ *(A+(i*N+k+1)) * *(B+((k+1)*N+j))
-					+ *(A+(i*N+k+2)) * *(B+((k+2)*N+j))
-					+ *(A+(i*N+k+3)) * *(B+((k+3)*N+j));
-			}
-		}
-	}
+        // Scalar part: handle first 'mod' columns
+        for (k = 0; k < mod; k++) {
+            for (j = 0; j < N; j++) {
+                *(C + (i*N + j)) +=
+                    *(A + (i*N + k)) * *(B + (k*N + j));
+            }
+        }
+
+        // Unrolled part: k in steps of 8, j innermost
+        for (k = mod; k < N; k += stride) {
+            for (j = 0; j < N; j++) {
+                *(C + (i*N + j)) +=
+                      *(A + (i*N + k    )) * *(B + ((k    )*N + j))
+                    + *(A + (i*N + k + 1)) * *(B + ((k + 1)*N + j))
+                    + *(A + (i*N + k + 2)) * *(B + ((k + 2)*N + j))
+                    + *(A + (i*N + k + 3)) * *(B + ((k + 3)*N + j))
+                    + *(A + (i*N + k + 4)) * *(B + ((k + 4)*N + j))
+                    + *(A + (i*N + k + 5)) * *(B + ((k + 5)*N + j))
+                    + *(A + (i*N + k + 6)) * *(B + ((k + 6)*N + j))
+                    + *(A + (i*N + k + 7)) * *(B + ((k + 7)*N + j));
+            }
+        }
+    }
+
+#elif defined(STRIP4)
+                const int stride = 4;
+
+                mod = N % stride;
+
+                for (i=0; i<veclen; i++) {
+                        for (j=0; j<veclen; j++) {
+                                *(C+(i*veclen+j)) = 0.0;
+                                for (k=0;k<mod;k++){
+                                        *(C+(i*veclen+j)) += *(A+(i*veclen+k)) * *(B+(k*veclen+j));
+                                }
+                                for (k=mod;k<veclen;k+=stride) {
+                                        *(C+(i*veclen+j)) += *(A+(i*veclen+k  )) * *(B+( k   *veclen+j))
+                                                + *(A+(i*veclen+k+1)) * *(B+((k+1)*veclen+j))
+                                                + *(A+(i*veclen+k+2)) * *(B+((k+2)*veclen+j))
+                                                + *(A+(i*veclen+k+3)) * *(B+((k+3)*veclen+j));
+                                }
+                        }
+                }
+
 
 #else
 	// Process the rows for which this thread is responsible (normal triple loop)

@@ -202,11 +202,8 @@ wall_start = walltime()
 cpu_start = cputime()
 
 
-#ifdef DOT_TEST
+#ifndef DOT_TEST
 dresult = dot(nthreads, NDIM, veca, vecb)
-#elif defined(MVV_TEST)
-call mvv(nthreads, NDIM, matrixa, vecb, vecx)
-#else
 #ifndef LS_TEST
 call mmm(nthreads, NDIM, matrixa, matrixb, matrixc)
 #else
@@ -225,12 +222,6 @@ wall_end = walltime()
 mflops  = 2*dble(NDIM) / (cpu_end-cpu_start)  / 1.0e6
 mflops2 = 2*dble(NDIM) / (wall_end-wall_start) / 1.0e6
 print *, NDIM, dresult, cpu_end-cpu_start, wall_end-wall_start, mflops, mflops2
-
-#elif defined(MVV_TEST)
-! mvv is 2*N^2 flops
-mflops  = 2*dble(NDIM)**2 / (cpu_end-cpu_start)  / 1.0e6
-mflops2 = 2*dble(NDIM)**2 / (wall_end-wall_start) / 1.0e6
-print *, NDIM, vecx(1), cpu_end-cpu_start, wall_end-wall_start, mflops, mflops2
 #else
 
 trace = 0.0

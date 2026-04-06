@@ -92,7 +92,7 @@ void ils_( int *threads, int *len, double *a, double *b, double *x ) {
                  * Main thread writes them after each convergence check.
                  * ------------------------------------------------------- */
                 iteration  = 0;
-                volatile int done   = 0;   /* so it doesnt cache, and set to 1 by main thread when converged or max hit */
+                int done   = 0;   /* set to 1 by main thread when converged or max hit */
 
                 /* Initialize the barrier for numThreads workers + 1 main thread */
                 pthread_barrier_init( &ils_barrier, NULL, numThreads + 1 );

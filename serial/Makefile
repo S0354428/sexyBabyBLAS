@@ -1,7 +1,7 @@
 include ../Makefile.inc
 
 #Compiler flags in OPT - optimizations
-OPT = -O2 -march=native -ffast-math -funroll-loops -flto
+OPT = -O3 -march=native -ffast-math -funroll-loops -flto
 
 # Timing Library targets 
 
@@ -17,7 +17,7 @@ mvv.o : mvv.c
 	$(CC) $(CFLAGS) $(OPT) -c mvv.c
 
 mmm.o : mmm.c
-	$(CC) $(CFLAGS) $(OPT) -DSTRIP8 -c mmm.c
+	$(CC) $(CFLAGS) $(OPT) -DOPTIM -c mmm.c
 
 dls.o : dls.c
 	$(CC) $(CFLAGS) $(OPT) -c dls.c
