@@ -24,7 +24,7 @@ extern "C" {
 
 /* Function prototypes */
 
-void *mmm_thread_worker();
+void *mmm_thread_worker(void *arg);
 
 /* Struct for passing data to thread functions */
 
@@ -125,7 +125,10 @@ void mmm_( int *threads, int *len, double *A, double *B, double *C ){
 }
 
 
-void *mmm_thread_worker( struct args *thread_args  ) {
+void *mmm_thread_worker( void *arg ) {
+
+	//Fix for compiling
+	struct args *thread_args = (struct args *)arg;
 
 	// This is where the actual work of multiplying each matrix takes place --
 	// with each mmm_thread_worker only responsible for a piece of the matrix A.

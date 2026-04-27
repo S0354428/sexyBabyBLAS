@@ -23,7 +23,7 @@ extern "C" {
 #include <pthread.h>
 
 /* Function prototypes */
-void *mvv_thread_worker();
+void *mvv_thread_worker(void *arg);
 
 /* Struct for passing data to thread functions */
 struct args {
@@ -98,7 +98,10 @@ void mvv_( int *threads, int *len, double *mat, double *vec, double *vres ){
 	/* END OF MVV */
 }
 
-void *mvv_thread_worker( struct args *thread_args ) {
+void *mvv_thread_worker( void *arg ) {
+
+	//fix for compiling
+	struct args *thread_args = (struct args *)arg;
 
 	int i, j;
 	int N, rowStart, rowStop;

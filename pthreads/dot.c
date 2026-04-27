@@ -25,7 +25,7 @@ extern "C" {
 
 //Function prototypes
 
-void *dot_thread_worker();
+void *dot_thread_worker(void *arg);
 
 //struct for passing data to thread function
 
@@ -119,7 +119,10 @@ double dot_(int *threads, int *len, double *va, double *vb){
 
 //end of dot -- the memory pointed to by psum should now contain the dot product of va and vb
 
-void *dot_thread_worker(struct args *thread_args ){
+void *dot_thread_worker( void *arg ){
+
+	//Fix for compiling 
+	struct args *thread_args = (struct args *)arg;
 
 	//This is where teh actual work of finding teh dot product happens
 

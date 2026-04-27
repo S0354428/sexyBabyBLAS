@@ -26,7 +26,7 @@ extern "C" {
 
 /* Function prototypes */
 
-void *vvm_thread_worker();
+void *vvm_thread_worker(void *arg);
 
 /* Struct for passing data to thread functions */
 
@@ -109,7 +109,10 @@ void vvm_(int *threads, int *len, double *va, double *vb, double *ma){
 	/* END OF VVM */
 }
 
-void *vvm_thread_worker( struct args *thread_args ) {
+void *vvm_thread_worker( void *arg ) {
+
+	//fix for compiling
+	struct args *thread_args = (struct args *)arg;
 
 	int i, j;
 	int N, rowStart, rowStop;
